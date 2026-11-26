@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>知识库智能问答 demo</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
+  header { background: #1a73e8; color: #fff; padding: 14px 20px; }
+  header h1 { font-size: 18px; margin: 0; }
+  header p { margin: 4px 0 0; font-size: 13px; opacity: .85; }
+  main { max-width: 860px; margin: 0 auto; padding: 16px; }
+  .card { background: #fff; border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .card h2 { font-size: 15px; margin: 0 0 10px; }
+  #docs { font-size: 14px; color: #444; }
+  #chat { min-height: 200px; }
+  .msg { margin: 10px 0; padding: 10px 12px; border-radius: 8px; white-space: pre-wrap; word-break: break-word; font-size: 14px; line-height: 1.6; }
+  .user { background: #e3f0fd; margin-left: 60px; }
+  .assistant { background: #f1f3f4; margin-right: 60px; }
+  .src { font-size: 12px; color: #666; margin-top: 6px; }
+  .src b { color: #1a73e8; }
+  .row { display: flex; gap: 8px; }
+  input[type=text] { flex: 1; padding: 10px; font-size: 14px; border: 1px solid #ccc; border-radius: 6px; }
+  button { padding: 10px 18px; font-size: 14px; background: #1a73e8; color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  #status { font-size: 13px; color: #666; }
+  .hint { font-size: 13px; color: #666; }
+</style>
+</head>
+<body>
+<header>
+  <h1>知识库智能问答 demo</h1>
+  <p>上传制度文档 → 提问 → 检索原文作答并标注来源；多轮对话保存在 SQLite</p>
+</header>
+<main>
+  <div class="card">
+    <h2>1. 知识库文档 <span id="status"></span></h2>
+    <div id="docs">加载中…</div>
+    <p class="hint">支持 .txt / .md / .pdf。上传后立即进入索引。</p>
+    <div class="row">
+      <input type="file" id="file" accept=".txt,.md,.pdf">
+      <button id="uploadBtn">上传并索引</button>
+    </div>
+    <p class="hint" id="uploadMsg"></p>
+  </div>
+  <div class="card">
+    <h2>2. 提问</h2>
+    <div id="chat"></div>
+    <div class="row">
+      <input type="text" id="q" placeholder="例如：年假有多少天？差旅费怎么报销？">
+      <button id="askBtn">发送</button>
+    </div>
+    <p class="hint">试试：年假有多少天？ / 病假需要什么材料？ / 差旅住宿标准是多少？ / 远程办公怎么申请？</p>
+  </div>
+</main>
+<script>
+let sessionId = null;
+const chatEl = document.getElementById('chat');
+const statusEl = document.getElementById('status');
+
+async function refreshDocs() {
+  const r = await fetch('/api/health');
+  const d = await r.json();
+  statusEl.textContent = '（共 ' + d.docs.length + ' 个文档，' + d.chunks + ' 个块，模式：' + (d.llm_configured ? '大模型生成' : '本地抽取式') + '）';
+  document.getElementById('docs').textContent = d.docs.length ? d.docs.join('、') : '知识库为空，请上传文档。';
+}
+
+function addMsg(role, text) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + role;
+  div.textContent = text;
+  chatEl.appendChild(div);
+  chatEl.scrollTop = chatEl.scrollHeight;
+  return div;
+}
+
+document.getElementById('uploadBtn').onclick = async () => {
+  const f = document.getElementById('file').files[0];
+  if (!f) { document.getElementById('uploadMsg').textContent = '请先选择文件。'; return; }
+  const fd = new FormData();
+  fd.append('file', f);
+  const r = await fetch('/api/upload', { method: 'POST', body: fd });
+  const d = await r.json();
+  document.getElementById('uploadMsg').textContent = r.ok
+    ? '已上传 ' + d.doc + '，新增 ' + d.chunks_added + ' 个块。'
+    : '上传失败：' + (d.detail || JSON.stringify(d));
+  refreshDocs();
+};
+
+document.getElementById('askBtn').onclick = async () => {
+  const q = document.getElementById('q').value.trim();
+  if (!q) return;
+  document.getElementById('q').value = '';
+  addMsg('user', q);
+  const btn = document.getElementById('askBtn');
+  btn.disabled = true;
+  const ansDiv = addMsg('assistant', '思考中…');
+  try {
+    const params = new URLSearchParams({ question: q });
+    if (sessionId) params.set('session_id', sessionId);
+    const resp = await fetch('/api/chat/stream?' + params.toString());
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '', text = '';
+    ansDiv.textContent = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf('\n\n')) >= 0) {
+        const chunk = buf.slice(0, idx).trim();
+        buf = buf.slice(idx + 2);
+        if (!chunk.startsWith('data:')) continue;
+        const data = JSON.parse(chunk.slice(5));
+        if (data.text) { text += data.text; ansDiv.textContent = text; }
+        if (data.done) {
+          sessionId = data.session_id;
+          if (data.sources && data.sources.length) {
+            const s = document.createElement('div');
+            s.className = 'src';
+            s.innerHTML = '来源：' + data.sources.map(x => '<b>' + x.doc + '</b>（相关度 ' + x.score + '）').join('、') + '　·　模式：' + data.mode;
+            ansDiv.appendChild(s);
+          }
+        }
+      }
+    }
+  } catch (e) {
+    ansDiv.textContent = '请求失败：' + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+document.getElementById('q').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('askBtn').click();
+});
+
+refreshDocs();
+</script>
+</body>
+</html>

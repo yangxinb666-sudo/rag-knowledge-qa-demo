@@ -1,0 +1,20 @@
+PASS  服务启动 /api/health  -- chunks=0
+PASS  默认无 LLM，走本地抽取式
+PASS  上传 考勤与请假制度.md  -- 新增 1 个块
+PASS  上传 报销制度.md  -- 新增 1 个块
+PASS  上传 远程办公与保密制度.md  -- 新增 1 个块
+PASS  上传 PDF 并提取文本
+PASS  Q1 年假多少天：命中来源文档  -- sources=['考勤与请假制度.md']
+PASS  Q1 答案引用了原文数字
+PASS  Q1 返回 mode=extractive
+PASS  Q1 返回 session_id
+PASS  Q2 多轮：命中来源文档  -- sources=['考勤与请假制度.md']
+PASS  Q2 答案提到诊断证明
+PASS  会话历史保存 4 条消息  -- 实际 4 条
+PASS  SSE 流式返回文本  -- 共 440 字
+PASS  SSE 结束事件带来源
+PASS  PDF 内容可检索
+PASS  知识库外问题明确说没有
+
+通过 17 / 17，失败 0 项
+全部通过
