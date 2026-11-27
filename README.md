@@ -93,5 +93,5 @@ test-run.log      最近一次测试通过的完整日志
 
 ## 作者
 
-杨夕（Yang Xi），重庆科技大学软件工程大四，个人接单，全栈开发。
+yangxi0302，重庆科技大学软件工程大四，个人接单，全栈开发。
 Java / SpringBoot / Vue3 / MySQL / Python，400 元/天，每周可投入 5 天。
