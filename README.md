@@ -93,5 +93,5 @@ test-run.log      最近一次测试通过的完整日志
 
 ## 作者
 
-yangxi0302，独立全栈开发，个人接单。
+独立全栈开发，个人接单，有个人开发经验。
 Java / SpringBoot / Vue3 / MySQL / Python，400 元/天，每周可投入 5 天。
